@@ -9,9 +9,13 @@ async function bootstrap() {
   logger.info('Connected to PostgreSQL via Prisma');
 
   const app = createApp();
-  const server = app.listen(env.PORT, () => {
+  const server = app.listen(env.PORT, '0.0.0.0', () => {
     logger.info(
-      { port: env.PORT, env: env.NODE_ENV, swaggerUrl: `http://localhost:${env.PORT}/api-docs` },
+      {
+        port: env.PORT,
+        env: env.NODE_ENV,
+        swaggerUrl: `${env.PUBLIC_URL ?? `http://localhost:${env.PORT}`}/api-docs`,
+      },
       `${env.APP_NAME} listening`,
     );
   });

@@ -11,6 +11,18 @@ import { requestLogger } from './middlewares/requestLogger';
 import { sanitizeInput } from './middlewares/sanitize';
 import { apiRouter } from './routes';
 
+function compileOriginMatcher(pattern: string): (origin: string) => boolean {
+  if (pattern === '*') return () => true;
+  if (!pattern.includes('*')) {
+    return (origin) => origin === pattern;
+  }
+  const escaped = pattern
+    .replaceAll(/[.+?^${}()|[\]\\]/g, '\\$&')
+    .replaceAll('\\*', '[a-zA-Z0-9-]+');
+  const regex = new RegExp(`^${escaped}$`);
+  return (origin) => regex.test(origin);
+}
+
 export function createApp() {
   const app = express();
 
@@ -29,14 +41,27 @@ export function createApp() {
     }),
   );
 
-  const allowedOrigins = env.CORS_ORIGIN.split(',')
-    .map((o) => o.trim())
+  const rawOrigins = env.CORS_ORIGIN.split(',')
+    .map((o) => o.trim().replace(/\/+$/, ''))
     .filter(Boolean);
+
+  if (env.NODE_ENV === 'development') {
+    for (const localOrigin of ['http://localhost:5173', 'http://127.0.0.1:5173']) {
+      if (!rawOrigins.includes(localOrigin)) rawOrigins.push(localOrigin);
+    }
+  }
+
+  const originMatchers = rawOrigins.map(compileOriginMatcher);
 
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+        if (!origin) {
+          callback(null, true);
+          return;
+        }
+        const normalizedOrigin = origin.replace(/\/+$/, '');
+        if (originMatchers.some((matches) => matches(normalizedOrigin))) {
           callback(null, true);
           return;
         }
@@ -57,11 +82,25 @@ export function createApp() {
   });
   app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(openApiSpec, { explorer: true }));
 
+  app.get('/', (_req, res) => {
+    res.status(200).json({
+      service: env.APP_NAME,
+      status: 'running',
+      environment: env.NODE_ENV,
+      docs: '/api-docs',
+      health: '/health',
+    });
+  });
+
   app.get('/health', async (_req, res) => {
+    const start = Date.now();
     await prisma.$queryRaw`SELECT 1`;
     res.status(200).json({
       status: 'ok',
       service: env.APP_NAME,
+      environment: env.NODE_ENV,
+      database: 'connected',
+      dbLatencyMs: Date.now() - start,
       currency: 'INR',
       timestamp: new Date().toISOString(),
     });

@@ -1,3 +1,4 @@
+import { env } from './env';
 import { OpenAPIRegistry, OpenApiGeneratorV3 } from '@asteasolutions/zod-to-openapi';
 import { loginSchema, logoutSchema, refreshSchema, registerSchema } from '../schemas/auth.schema';
 import { updateDashboardGoalsSchema } from '../schemas/dashboard.schema';
@@ -510,6 +511,12 @@ export function buildOpenApiSpec() {
       description:
         'Multi-user personal finance management backend for Ledgerly. All monetary values are stored in base currency INR.',
     },
-    servers: [{ url: 'http://localhost:4000', description: 'Local Development Server' }],
+    servers: [
+      ...(env.PUBLIC_URL
+        ? [{ url: env.PUBLIC_URL, description: 'Deployed API Server' }]
+        : []),
+      { url: '/', description: 'Current Origin' },
+      { url: `http://localhost:${env.PORT}`, description: 'Local Development Server' },
+    ],
   });
 }
