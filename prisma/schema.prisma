@@ -1,0 +1,430 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum InvestmentStatus {
+  active
+  matured
+  closed
+}
+
+enum PriceSlot {
+  MORNING_0900
+  EVENING_1600
+  MF_NAV_2300
+  MANUAL
+}
+
+enum EarningStatus {
+  received
+  pending
+  cancelled
+}
+
+enum EarningFrequency {
+  one_time  @map("one-time")
+  weekly
+  monthly
+  quarterly
+  yearly
+}
+
+enum LoanStatus {
+  active
+  closed
+  foreclosed
+  defaulted
+}
+
+enum LoanInterestType {
+  fixed
+  floating
+}
+
+enum LoanPaymentStatus {
+  paid
+  pending
+  overdue
+  partially_paid @map("partially-paid")
+}
+
+enum ConsentAction {
+  GRANTED
+  REVOKED
+}
+
+enum ExpenseFrequency {
+  one_time @map("one-time")
+  weekly
+  monthly
+  yearly
+}
+
+enum ExpenseStatus {
+  paid
+  pending
+}
+
+enum TaxonomyKind {
+  EARNING_TYPE
+  LOAN_TYPE
+  EXPENSE_CATEGORY
+  INVESTMENT_TYPE
+}
+
+enum FinanceKind {
+  earning
+  expense
+  investment
+  savings
+  loan
+}
+
+enum RecurringEntityType {
+  EARNING
+  EXPENSE
+  INVESTMENT_CONTRIBUTION
+  LOAN_EMI
+}
+
+model User {
+  id               String           @id @default(uuid())
+  name             String
+  email            String           @unique
+  passwordHash     String
+  role             String           @default("Personal account")
+  initials         String
+  location         String           @default("")
+  joined           String
+  accountCreatedAt DateTime         @default(now())
+  avatarUrl        String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  refreshTokens    RefreshToken[]
+  investments      Investment[]
+  contributions    InvestmentContribution[]
+  priceHistories   InvestmentPriceHistory[]
+  earnings         Earning[]
+  loans            Loan[]
+  expenses         Expense[]
+  customTaxonomies CustomTaxonomy[]
+  dashboardGoals   DashboardGoal[]
+  consentLogs      ConsentLog[]
+  auditLogs        AuditLog[]
+  recurringLogs    RecurringExecutionLog[]
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id                String    @id @default(uuid())
+  userId            String
+  tokenHash         String    @unique
+  familyId          String
+  expiresAt         DateTime
+  revokedAt         DateTime?
+  replacedByTokenId String?
+  userAgent         String?
+  ipAddress         String?
+  createdAt         DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([familyId])
+  @@index([expiresAt])
+}
+
+model Investment {
+  id                String                   @id @default(uuid())
+  userId            String
+  type              String
+  name              String
+  investedAmount    Decimal                  @db.Decimal(14, 2)
+  currentValue      Decimal                  @db.Decimal(14, 2)
+  startDate         DateTime                 @db.Date
+  status            InvestmentStatus         @default(active)
+  isRecurring       Boolean                  @default(false)
+  recurringAmount   Decimal?                 @db.Decimal(14, 2)
+  recurringDay      Int?
+  nextRunDate       DateTime?                @db.Date
+  lastProcessedDate DateTime?                @db.Date
+  notes             String?
+  details           Json
+  lastPriceUpdateAt DateTime?
+  lastPriceSlot     PriceSlot?
+  deletedAt         DateTime?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  user           User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contributions  InvestmentContribution[]
+  priceHistories InvestmentPriceHistory[]
+
+  @@index([userId, deletedAt])
+  @@index([userId, type, deletedAt])
+  @@index([userId, status, deletedAt])
+  @@index([userId, startDate])
+  @@index([isRecurring, status, nextRunDate, deletedAt])
+}
+
+model InvestmentContribution {
+  id           String    @id @default(uuid())
+  investmentId String
+  userId       String
+  date         DateTime  @db.Date
+  amount       Decimal   @db.Decimal(14, 2)
+  note         String?
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  investment Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([investmentId, date])
+  @@index([userId, date])
+}
+
+model InvestmentPriceHistory {
+  id            String    @id @default(uuid())
+  investmentId  String
+  userId        String
+  symbolOrCode  String
+  assetType     String
+  price         Decimal   @db.Decimal(18, 4)
+  previousPrice Decimal?  @db.Decimal(18, 4)
+  slot          PriceSlot
+  source        String
+  priceDate     DateTime  @db.Date
+  fetchedAt     DateTime  @default(now())
+
+  investment Investment @relation(fields: [investmentId], references: [id], onDelete: Cascade)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([investmentId, fetchedAt])
+  @@index([symbolOrCode, priceDate])
+  @@index([userId, fetchedAt])
+}
+
+model Earning {
+  id                String           @id @default(uuid())
+  userId            String
+  type              String
+  title             String
+  amount            Decimal          @db.Decimal(14, 2)
+  date              DateTime         @db.Date
+  isRecurring       Boolean          @default(false)
+  frequency         EarningFrequency @default(one_time)
+  nextRunDate       DateTime?        @db.Date
+  lastProcessedDate DateTime?        @db.Date
+  source            String?
+  notes             String?
+  tags              String[]         @default([])
+  status            EarningStatus    @default(received)
+  details           Json?
+  deletedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user    User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  history EarningHistoryEntry[]
+
+  @@index([userId, deletedAt])
+  @@index([userId, date, deletedAt])
+  @@index([userId, status, deletedAt])
+  @@index([userId, type, deletedAt])
+  @@index([isRecurring, status, nextRunDate, deletedAt])
+}
+
+model EarningHistoryEntry {
+  id        String   @id @default(uuid())
+  earningId String
+  date      DateTime @db.Date
+  amount    Decimal  @db.Decimal(14, 2)
+  note      String?
+  createdAt DateTime @default(now())
+
+  earning Earning @relation(fields: [earningId], references: [id], onDelete: Cascade)
+
+  @@index([earningId, date])
+}
+
+model Loan {
+  id                    String           @id @default(uuid())
+  userId                String
+  type                  String
+  name                  String
+  lender                String
+  loanAccountNumber     String?
+  loanNumber            String?
+  principalAmount       Decimal          @db.Decimal(14, 2)
+  currentOutstanding    Decimal          @db.Decimal(14, 2)
+  interestRate          Decimal          @db.Decimal(6, 3)
+  interestType          LoanInterestType @default(fixed)
+  emiAmount             Decimal          @db.Decimal(14, 2)
+  emiDueDate            Int
+  tenureMonths          Int
+  remainingTenureMonths Int
+  startDate             DateTime         @db.Date
+  endDate               DateTime         @db.Date
+  status                LoanStatus       @default(active)
+  totalPaidAmount       Decimal          @default(0) @db.Decimal(14, 2)
+  totalInterestPaid     Decimal          @default(0) @db.Decimal(14, 2)
+  collateral            String?
+  notes                 String?
+  tags                  String[]         @default([])
+  consentGiven          Boolean          @default(false)
+  consentGivenAt        DateTime?
+  autoDebit             Boolean          @default(true)
+  deletedAt             DateTime?
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments    LoanPayment[]
+  consentLogs ConsentLog[]
+
+  @@index([userId, deletedAt])
+  @@index([userId, status, deletedAt])
+  @@index([userId, type, deletedAt])
+  @@index([userId, lender])
+  @@index([status, emiDueDate, deletedAt])
+}
+
+model LoanPayment {
+  id                        String            @id @default(uuid())
+  loanId                    String
+  paymentDate               DateTime          @db.Date
+  emiAmount                 Decimal           @db.Decimal(14, 2)
+  principalComponent        Decimal?          @db.Decimal(14, 2)
+  interestComponent         Decimal?          @db.Decimal(14, 2)
+  status                    LoanPaymentStatus @default(paid)
+  paymentMode               String
+  transactionReference      String?
+  lateFee                   Decimal           @default(0) @db.Decimal(14, 2)
+  notes                     String?
+  outstandingAfterPayment   Decimal?          @db.Decimal(14, 2)
+  createdAt                 DateTime          @default(now())
+  updatedAt                 DateTime          @updatedAt
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId, paymentDate])
+  @@index([loanId, status])
+}
+
+model Expense {
+  id                String           @id @default(uuid())
+  userId            String
+  title             String
+  amount            Decimal          @db.Decimal(14, 2)
+  date              DateTime         @db.Date
+  category          String
+  subcategory       String?
+  paymentMode       String
+  isRecurring       Boolean          @default(false)
+  frequency         ExpenseFrequency @default(one_time)
+  nextRunDate       DateTime?        @db.Date
+  lastProcessedDate DateTime?        @db.Date
+  merchant          String?
+  notes             String?
+  tags              String[]         @default([])
+  status            ExpenseStatus    @default(paid)
+  deletedAt         DateTime?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, deletedAt])
+  @@index([userId, date, deletedAt])
+  @@index([userId, category, deletedAt])
+  @@index([userId, status, deletedAt])
+  @@index([isRecurring, nextRunDate, deletedAt])
+}
+
+model CustomTaxonomy {
+  id        String       @id @default(uuid())
+  userId    String
+  kind      TaxonomyKind
+  name      String
+  createdAt DateTime     @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind, name])
+  @@index([userId, kind])
+}
+
+model DashboardGoal {
+  id           String      @id @default(uuid())
+  userId       String
+  kind         FinanceKind
+  name         String
+  targetAmount Decimal     @db.Decimal(14, 2)
+  isLimit      Boolean     @default(false)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, kind])
+  @@index([userId])
+}
+
+model RecurringExecutionLog {
+  id              String              @id @default(uuid())
+  userId          String
+  entityType      RecurringEntityType
+  sourceId        String
+  scheduledDate   DateTime            @db.Date
+  createdEntityId String?
+  status          String              @default("SUCCESS")
+  details         Json?
+  executedAt      DateTime            @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([entityType, sourceId, scheduledDate])
+  @@index([userId, executedAt])
+}
+
+model ConsentLog {
+  id            String        @id @default(uuid())
+  userId        String
+  loanId        String
+  action        ConsentAction
+  fieldsCovered String[]
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([loanId, createdAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  userId     String?
+  entityType String
+  entityId   String?
+  action     String
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([entityType, entityId])
+}
